@@ -1,0 +1,231 @@
+-- ⚠️ FOR YOUR OWN ACCOUNT VULNERABILITY TESTING ONLY
+-- Rayfield Gen2 Load
+local success, Rayfield = pcall(function()
+    return loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+end)
+if not success or not Rayfield then
+    warn("FAILED TO LOAD RAYFIELD GEN2")
+    return
+end
+
+-- SERVICES
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+
+-- STATE
+local Config = {
+    Enabled = false,
+    Delay = 0.25,
+    SelectedDelayOption = 3,
+    CustomPin = "",
+    UseCustomPin = false,
+    LastGeneratedPin = ""
+}
+local ConsoleLines = {}
+local RunningLoop = false
+
+-- GET REMOTES (YOU CAN EDIT THESE NAMES LATER IF THEY CHANGE)
+local function GetRemotes()
+    local Remotes = {}
+    pcall(function()
+        Remotes.SetPin = ReplicatedStorage.Network["SecurityPin: Set"]
+    end)
+    pcall(function()
+        Remotes.RequestReset = ReplicatedStorage.Network["SecurityPin: RequestReset"]
+    end)
+    pcall(function()
+        Remotes.SetResetDelay = ReplicatedStorage.Network["SecurityPin: SetResetDelay"]
+    end)
+    return Remotes
+end
+
+-- CONSOLE LOG
+local function AddLog(text)
+    local line = "[" .. os.date("%H:%M:%S") .. "] " .. text
+    table.insert(ConsoleLines, line)
+    if #ConsoleLines > 50 then
+        table.remove(ConsoleLines, 1)
+    end
+    print(line)
+end
+
+-- GENERATE RANDOM 4 DIGIT PIN
+local function GenerateRandomPin()
+    return tostring(math.random(1000,9999))
+end
+
+-- SAVE PIN TO FILE (EXAMPLE, DEPENDS ON YOUR EXECUTOR)
+local function SavePinToFile(pin)
+    pcall(function()
+        writefile("SecurityPinTest_LastPin.txt", pin)
+    end)
+end
+
+-- COPY TO CLIPBOARD (EXAMPLE, DEPENDS ON YOUR EXECUTOR)
+local function CopyToClipboard(text)
+    pcall(function()
+        setclipboard(text)
+    end)
+end
+
+-- CREATE WINDOW
+local Window = Rayfield:CreateWindow({
+    name = "Security Pin Tester",
+    subtitle = "Vulnerability Test Tool",
+    sidebarLayout = true
+})
+
+local MainTab = Window:CreateTab({name = "Main"})
+local ConsoleTab = Window:CreateTab({name = "Console"})
+
+-- MAIN TAB UI
+local LoopToggle = MainTab:CreateToggle({
+    name = "Enable Loop",
+    currentValue = Config.Enabled,
+    callback = function(value)
+        Config.Enabled = value
+        AddLog("Loop Enabled = " .. tostring(value))
+    end
+})
+
+local LoopDelay = MainTab:CreateSlider({
+    name = "Loop Delay (Seconds)",
+    range = {0.05, 3},
+    increment = 0.05,
+    currentValue = Config.Delay,
+    callback = function(value)
+        Config.Delay = value
+        AddLog("Delay set to " .. tostring(value))
+    end
+})
+
+local ResetDelayDropDown = MainTab:CreateDropdown({
+    name = "Reset Delay Option",
+    options = {"3","7","14"},
+    currentValue = tostring(Config.SelectedDelayOption),
+    callback = function(value)
+        Config.SelectedDelayOption = tonumber(value)
+        AddLog("Reset Delay Option = " .. value)
+    end
+})
+
+local CustomPin = MainTab:CreateTextBox({
+    name = "Custom Pin (Leave blank for random)",
+    placeholderText = "Enter pin here",
+    callback = function(value)
+        Config.CustomPin = value
+        Config.UseCustomPin = (value ~= "")
+        AddLog("Custom Pin Set: " .. value)
+    end
+})
+
+local RandomPin = MainTab:CreateButton({
+    name = "Generate New Random Pin",
+    callback = function()
+        local newPin = GenerateRandomPin()
+        Config.LastGeneratedPin = newPin
+        SavePinToFile(newPin)
+        CopyToClipboard(newPin)
+        AddLog("Generated Pin: " .. newPin .. " | Saved + Copied")
+    end
+})
+
+local Set = MainTab:CreateButton({
+    name = "Run SecurityPin:Set",
+    callback = function()
+        local Remotes = GetRemotes()
+        if not Remotes.SetPin then
+            AddLog("ERROR: SecurityPin:Set remote NOT FOUND")
+            return
+        end
+        local pin = Config.UseCustomPin and Config.CustomPin or GenerateRandomPin()
+        Config.LastGeneratedPin = pin
+        SavePinToFile(pin)
+        CopyToClipboard(pin)
+        AddLog("Sending SecurityPin:Set with pin: " .. pin)
+        local success, res = pcall(function()
+            return Remotes.SetPin:InvokeServer(pin)
+        end)
+        AddLog("SecurityPin:Set Result | Success: " .. tostring(success) .. " | Return: " .. tostring(res))
+    end
+})
+
+local RequestReset = MainTab:CreateButton({
+    name = "Run SecurityPin:RequestReset",
+    callback = function()
+        local Remotes = GetRemotes()
+        if not Remotes.RequestReset then
+            AddLog("ERROR: SecurityPin:RequestReset remote NOT FOUND")
+            return
+        end
+        AddLog("Sending SecurityPin:RequestReset")
+        local success, res = pcall(function()
+            return Remotes.RequestReset:InvokeServer()
+        end)
+        AddLog("SecurityPin:RequestReset Result | Success: " .. tostring(success) .. " | Return: " .. tostring(res))
+    end
+})
+
+local ResetDelay = MainTab:CreateButton({
+    name = "Run SecurityPin:SetResetDelay",
+    callback = function()
+        local Remotes = GetRemotes()
+        if not Remotes.SetResetDelay then
+            AddLog("ERROR: SecurityPin:SetResetDelay remote NOT FOUND")
+            return
+        end
+        local pin = Config.UseCustomPin and Config.CustomPin or GenerateRandomPin()
+        Config.LastGeneratedPin = pin
+        SavePinToFile(pin)
+        CopyToClipboard(pin)
+        AddLog("Sending SecurityPin:SetResetDelay | DelayOption: " .. tostring(Config.SelectedDelayOption) .. " | Pin: " .. pin)
+        local success, res = pcall(function()
+            return Remotes.SetResetDelay:InvokeServer(Config.SelectedDelayOption, pin)
+        end)
+        AddLog("SecurityPin:SetResetDelay Result | Success: " .. tostring(success) .. " | Return: " .. tostring(res))
+    end
+})
+
+-- CONSOLE TAB (UPDATES ON LOOP)
+local Console = ConsoleTab:CreateConsole({
+    name = "Console Output",
+    callback = function(label)
+        ConsoleLabel = label
+    end
+})
+
+-- MAIN WHILE LOOP
+RunningLoop = true
+task.spawn(function()
+    while RunningLoop do
+        task.wait(Config.Delay)
+        if Config.Enabled then
+            local Remotes = GetRemotes()
+            local pin = Config.UseCustomPin and Config.CustomPin or GenerateRandomPin()
+            Config.LastGeneratedPin = pin
+            SavePinToFile(pin)
+            CopyToClipboard(pin)
+
+            -- YOU CAN CHOOSE WHICH REMOTE YOU WANT TO FIRE IN THE LOOP, CURRENTLY JUST LOGGING THE PIN
+            AddLog("LOOP RUN | Pin: " .. pin .. " | SelectedDelayOption: " .. tostring(Config.SelectedDelayOption))
+
+            -- EXAMPLE UNCOMMENT BELOW TO FIRE ONE OF THEM IN THE LOOP
+            --[[
+            if Remotes.SetPin then
+                local s,r = pcall(function() return Remotes.SetPin:InvokeServer(pin) end)
+                AddLog("LOOP SetPin | Success:"..tostring(s).." Res:"..tostring(r))
+            end
+            ]]
+        end
+
+        -- UPDATE CONSOLE LABEL
+        if ConsoleLabel then
+            local consoleText = table.concat(ConsoleLines, "\n")
+            pcall(function()
+                ConsoleLabel:Set({text = consoleText})
+            end)
+        end
+    end
+end)
+
+AddLog("✅ Script Loaded Successfully")
